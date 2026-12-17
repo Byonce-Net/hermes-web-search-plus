@@ -560,6 +560,10 @@ def run_research_mode(
         ),
     }
     metadata.update(combined_redirect_counts(provider_results))
+    metadata["provider_result_counts"] = {
+        provider: len(payload.get("results") or [])
+        for provider, payload in provider_results
+    }
     if diversity_rerank:
         metadata["diversity_reranked"] = len(diversity_duplicates)
 

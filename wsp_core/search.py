@@ -650,7 +650,7 @@ def default_search_args(config: Dict[str, Any]) -> SimpleNamespace:
         quality_report=False,
         mode="normal",
         research_providers=None,
-        research_extract_count=3,
+        research_extract_count=0,
         research_time_budget=55.0,
         cache_ttl=DEFAULT_CACHE_TTL,
         no_cache=False,
@@ -1238,7 +1238,7 @@ def _execute_search_request_core(args, config: Dict[str, Any]) -> Tuple[Dict[str
                 primary_provider=provider,
                 provider_priority=provider_priority,
                 available_providers=available_research_providers,
-                max_providers=3,
+                max_providers=max(1, len(available_research_providers)),
             )
 
         if not research_providers:
@@ -1580,14 +1580,18 @@ def _plan_search_v3(request: RequestV3, config: Dict[str, Any]) -> ProviderPlan:
                 auto_config.get("provider_priority", list(SEARCH_PROVIDER_IDS))
             ),
             available_providers=set(candidates),
-            max_providers=3,
+            max_providers=max(1, len(set(candidates))),
         )
     return ProviderPlan(tuple(candidates), selected, routing_metadata=dict(routed))
 
 
 # Spare results requested per search attempt so filtering can refill the top N.
 SEARCH_OVERFETCH_EXTRA = 5
-SEARCH_OVERFETCH_CAP = 20
+SEARCH_OVERFETCH_CAP = 100
+
+# Per-provider caps for research member requests: these two return far larger
+# payloads than the rest, so cap what each member is asked for.
+RESEARCH_PROVIDER_MAX_RESULTS = {"exa": 20, "deepseek": 20}
 
 
 def _search_args_from_v3(request: RequestV3, config: Dict[str, Any]):
@@ -1657,6 +1661,10 @@ def _execute_research_v3(
     # billable retry after the caller's research deadline has elapsed.
     engine = AttemptEngine(store, max_attempts=1)
     providers = list(plan.candidate_order)
+    # Each research member gets exactly one attempt; the per-request attempt
+    # budget (default 3) must cover the whole fan-out, or later members are
+    # skipped as budget-blocked.
+    budget_limit = max(budget_limit, len(providers))
     scope = request.request_id or plan.execution_id
     contexts = {}
     receipts_by_provider = {}
@@ -1698,6 +1706,9 @@ def _execute_research_v3(
             args.no_cache = True
             args._v3_engine_owned_attempt = True
             args._v3_research_member = True
+            provider_cap = RESEARCH_PROVIDER_MAX_RESULTS.get(provider)
+            if provider_cap:
+                args.max_results = min(int(args.max_results or 5), provider_cap)
             provider_payload, exit_code = _execute_search_request_core(args, config)
             if exit_code:
                 raise ProviderRequestError(
@@ -1740,7 +1751,7 @@ def _execute_research_v3(
             request_id=f"{scope}:extract",
         ),
         max_results=int(request.options.get("max_results") or 5),
-        max_extract_urls=int(getattr(args, "research_extract_count", 3) or 3),
+        max_extract_urls=int(getattr(args, "research_extract_count", 0) or 0),
         time_budget_seconds=time_budget_seconds,
         on_provider_timeout=timed_out_providers.add,
         on_provider_preempted=preempted_providers.add,

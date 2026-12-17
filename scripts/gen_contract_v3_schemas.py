@@ -159,7 +159,7 @@ request_defs = {
     ),
     "SearchOptions": obj(
         {
-            "max_results": {"type": "integer", "minimum": 1, "maximum": 50},
+            "max_results": {"type": "integer", "minimum": 1, "maximum": 100},
             "freshness": {"type": "string", "enum": ["day", "week", "month", "year"]},
             "time_range": {"type": "string", "enum": ["day", "week", "month", "year"]},
             "search_type": {"type": "string", "enum": ["search", "news"]},

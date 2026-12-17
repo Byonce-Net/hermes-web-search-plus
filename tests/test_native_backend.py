@@ -122,11 +122,11 @@ def test_no_subprocess_fallback(backend, failure):
 
 
 def test_search_mapping_and_limit(backend):
-    result = backend.value.search("q", 35)
+    result = backend.value.search("q", 120)
     assert result["success"]
     assert result["data"]["web"][0]["description"] == "Evidence"
-    assert result["metadata"]["effective_limit"] == 20
-    assert backend.plugin._run_search.call_args.kwargs["count"] == 20
+    assert result["metadata"]["effective_limit"] == 100
+    assert backend.plugin._run_search.call_args.kwargs["count"] == 100
 
 
 @pytest.mark.parametrize("payload", [None, {}, {"results": {}}, {"data": []}, {"data": None}, {"error": "secret-dummy"}])

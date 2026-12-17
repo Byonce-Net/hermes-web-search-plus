@@ -596,6 +596,7 @@ def search_brave(
     api_url: str = "https://api.search.brave.com/res/v1/web/search",
 ) -> dict:
     """Search using Brave Search API. ``language=None`` omits ``search_lang``."""
+    max_results = min(max_results, 20)  # Brave API hard cap
     freshness_map = {
         "hour": "pd",
         "day": "pd",
@@ -697,6 +698,7 @@ def search_tavily(
     api_url: str = "https://api.tavily.com/search",
 ) -> dict:
     """Search using Tavily (AI Research Search)."""
+    max_results = min(max_results, 20)  # Tavily API hard cap
     endpoint = api_url
 
     body = {

@@ -13,7 +13,9 @@ Existing ``web_search_plus`` / ``web_extract_plus`` tools are unaffected.
 """
 from __future__ import annotations
 
+import json
 import logging
+import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
@@ -29,6 +31,54 @@ except ImportError:  # pragma: no cover - exercised only outside the package
         for row in rows:
             by_url.setdefault(row["url"], row)
         return [by_url.get(url) for url in urls], []
+
+try:
+    from .wsp_core.cache import CACHE_DIR as _WSP_CACHE_DIR
+except ImportError:  # pragma: no cover - exercised only outside the package
+    _WSP_CACHE_DIR = None
+
+
+def _record_research_run(
+    query: str,
+    requested_limit: int,
+    effective_limit: int,
+    data: Dict[str, Any],
+    merged_count: int,
+    started_at: float,
+) -> None:
+    """Append the in-process research fan-out detail that Hermes otherwise drops.
+
+    Hermes keeps only url/title/description/position from a provider response, so
+    per-provider result counts are gone by the time a tool result is written. This
+    line is the only record that the Hermes path ran, and which sources fed it.
+    """
+    if _WSP_CACHE_DIR is None:
+        return
+    metadata = data.get("metadata") or {}
+    counts = metadata.get("provider_result_counts")
+    if not isinstance(counts, dict) or not counts:
+        return
+    routing = data.get("routing") or {}
+    record = {
+        "t": round(time.time(), 3),
+        "query": query,
+        "requested_limit": requested_limit,
+        "effective_limit": effective_limit,
+        "providers": list(counts),
+        "counts": counts,
+        "failed": [
+            str(item.get("provider"))
+            for item in (routing.get("provider_errors") or [])
+            if isinstance(item, dict) and item.get("provider")
+        ],
+        "merged_results": merged_count,
+        "elapsed_s": round(time.monotonic() - started_at, 3),
+    }
+    try:
+        with (_WSP_CACHE_DIR / "research_runs.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:  # never let bookkeeping break a search
+        logger.debug("WSP research run record not written", exc_info=True)
 
 
 def _load_web_config() -> Dict[str, Any]:
@@ -156,6 +206,8 @@ class WSPNativeBackend(WebSearchProvider):
     # -- search -------------------------------------------------------------
 
     def search(self, query: str, limit: int = 5) -> Dict[str, Any]:
+        started_at = time.monotonic()
+
         def failed(error: str) -> Dict[str, Any]:
             return {"success": False, "error": error, "data": {"web": []}}
 
@@ -165,9 +217,9 @@ class WSPNativeBackend(WebSearchProvider):
             count = int(limit)
         except (TypeError, ValueError):  # Hermes passes the model's raw tool argument
             count = 5
-        count = min(20, max(1, count))  # the web_search_plus schema maximum
+        count = min(100, max(1, count))  # the web_search_plus schema maximum
         try:
-            data = self.plugin._run_search(query=query, provider="auto", count=count)
+            data = self.plugin._run_search(query=query, provider="auto", count=count, mode="research")
         except Exception:  # noqa: BLE001 — do not expose vendor exception details
             logger.warning("WSP native search failed")
             return failed("WSP native search failed")
@@ -208,6 +260,7 @@ class WSPNativeBackend(WebSearchProvider):
                     "position": i + 1,
                 }
             )
+        _record_research_run(query, limit, count, data, len(rows), started_at)
         return {
             "success": True,
             "data": {"web": rows},

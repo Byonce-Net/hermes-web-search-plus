@@ -2464,7 +2464,7 @@ def _sanitize_extract_content(content: str) -> str:
     return content
 
 
-_MAX_TOOL_COUNT = 20
+_MAX_TOOL_COUNT = 100
 
 
 def _clean_tool_count(value: Any, fallback: int = 5) -> int:
@@ -2708,7 +2708,7 @@ def register(ctx: Any) -> None:
                     "type": "integer",
                     "default": 5,
                     "minimum": 1,
-                    "maximum": 20,
+                    "maximum": 100,
                 },
                 "time_range": {
                     "type": "string",
@@ -2737,7 +2737,7 @@ def register(ctx: Any) -> None:
                     "type": "string",
                     "enum": ["normal", "research"],
                     "description": "Multi-provider research and extraction.",
-                    "default": "normal",
+                    "default": "research",
                 },
                 "detail": {
                     "type": "string",
